@@ -1,0 +1,60 @@
+name: Dump Stock Boot & Generate Tree
+
+on:
+  workflow_dispatch:
+
+jobs:
+  dump-and-generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: リポジトリのチェックアウト
+        uses: actions/checkout@v4
+
+      - name: 必要な解析ツールをインストール
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pip cpio lz4 zstd p7zip-full
+          pip3 install twrpdtgen
+
+      - name: Releasesから純正boot一式を自動ダウンロード
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p stock_imgs
+          cd stock_imgs
+          gh release download stock-boot --repo ${{ github.repository }} || true
+          ls -lh
+
+      - name: AOSP公式unpack_bootimgを取得
+        run: |
+          git clone --depth=1 https://googlesource.com
+          chmod +x mkbootimg/unpack_bootimg.py
+
+      - name: 全bootイメージの分解＆ヘッダー情報抽出
+        run: |
+          mkdir -p dumped_data
+          for img in boot vendor_boot init_boot dtbo; do
+            if [ -f "stock_imgs/${img}.img" ]; then
+              echo "=== Unpacking ${img}.img ==="
+              python3 mkbootimg/unpack_bootimg.py --boot_img "stock_imgs/${img}.img" --out "dumped_data/${img}_out" > "dumped_data/${img}_header.txt" 2>&1 || true
+            fi
+          done
+
+      - name: twrpdtgenでデバイスツリー雛形を自動生成
+        run: |
+          mkdir -p generated_tree
+          if [ -f "stock_imgs/vendor_boot.img" ]; then
+            python3 -m twrpdtgen "stock_imgs/vendor_boot.img" -o generated_tree/from_vendor_boot || true
+          fi
+          if [ -f "stock_imgs/boot.img" ]; then
+            python3 -m twrpdtgen "stock_imgs/boot.img" -o generated_tree/from_boot || true
+          fi
+
+      - name: 解析結果をZIPにまとめてアップロード
+        uses: actions/upload-artifact@v4
+        with:
+          name: Galaxian-Dumped-Result
+          path: |
+            dumped_data/
+            generated_tree/
+          retention-days: 5
