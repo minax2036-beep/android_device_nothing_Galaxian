@@ -30,10 +30,13 @@ jobs:
           cd /home/runner/fox_sync
           ./orangefox_sync.sh --branch 12.1 --path /home/runner/fox_12.1
 
+      - name: リポジトリをチェックアウト
+        uses: actions/checkout@v4
+
       - name: 自作の完全純正デバイスツリーを配置
         run: |
           mkdir -p /home/runner/fox_12.1/device/nothing
-          git clone https://github.com{{ github.repository }}.git /home/runner/fox_12.1/device/nothing/Galaxian
+          cp -r "$GITHUB_WORKSPACE" /home/runner/fox_12.1/device/nothing/Galaxian
           ls -la /home/runner/fox_12.1/device/nothing/Galaxian
 
       - name: OrangeFox コンパイル開始（約20〜30分）
