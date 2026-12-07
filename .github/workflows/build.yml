@@ -49,6 +49,7 @@ jobs:
         run: |
           set +e
           cd /home/runner/fox_12.1
+          mkdir -p /home/runner/fox_12.1/out/target/product/Galaxian/root
           echo "" > build/make/core/artifact_path_requirements.mk
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL="C"
@@ -84,7 +85,7 @@ jobs:
           source build/envsetup.sh
           lunch twrp_Galaxian-eng
           set -e
-          mka ramdisk recoveryimage vendorbootimage
+          mka vendorbootimage
 
       - name: 完成したOrangeFoxイメージとZIPをアップロード
         uses: actions/upload-artifact@v4
