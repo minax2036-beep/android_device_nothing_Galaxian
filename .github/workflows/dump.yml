@@ -1,73 +1,79 @@
-name: Dump Stock Boot & Generate Tree
+name: Dump Stock Boot V3
 
 on:
   workflow_dispatch:
 
 jobs:
-  dump-and-generate:
+  dump-all:
     runs-on: ubuntu-latest
     steps:
       - name: リポジトリのチェックアウト
         uses: actions/checkout@v4
 
-      - name: 解析ツール一式をインストール
+      - name: 解析ツールをインストール
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip cpio lz4 zstd p7zip-full device-tree-compiler binwalk tree
+          sudo apt-get install -y python3-pip cpio lz4 zstd gzip xz-utils device-tree-compiler tree
           pip3 install twrpdtgen
 
-      - name: Releasesからファイルを全部ダウンロードして名前を確認
+      - name: Releasesから4つの純正imgをダウンロード
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p stock_imgs
           cd stock_imgs
-          gh release download --repo ${{ github.repository }} || true
-          echo "=== ダウンロードされたファイル一覧 ==="
+          gh release download stock-boot --repo ${{ github.repository }}
           ls -lh
 
-      - name: 全イメージを強制分解＆ツリー生成（ログ全部保存）
+      - name: Google公式最新unpack_bootimgとtwrpdtgenで分解
         run: |
           mkdir -p dumped_data generated_tree
-          ls -la stock_imgs > dumped_data/downloaded_files.txt
           
-          for f in stock_imgs/*; do
-            fname=$(basename "$f")
-            echo "=== Processing $fname ===" >> dumped_data/process_log.txt
-            
-            # twrpdtgenを試す
-            python3 -m twrpdtgen "$f" -o "generated_tree/${fname}_tree" >> dumped_data/process_log.txt 2>&1 || true
-            
-            # Python AIKで中身を強制抽出
-            python3 -c "
-          import os
-          from pathlib import Path
-          from sebaubuntu_libs.libaik import AIKManager
-          aik = AIKManager()
-          p = Path('$f')
-          info = aik.unpackimg(p)
-          out = Path('dumped_data/${fname}_extracted')
-          out.mkdir(parents=True, exist_ok=True)
-          with open(out / 'header_info.txt', 'w') as hf:
-              hf.write(str(vars(info)))
-          if info.ramdisk_path and os.path.exists(info.ramdisk_path):
-              os.system(f'cp -r {info.ramdisk_path} {out}/ramdisk')
-          if info.kernel_path and os.path.exists(info.kernel_path):
-              os.system(f'cp {info.kernel_path} {out}/kernel')
-          if info.dtb_path and os.path.exists(info.dtb_path):
-              os.system(f'cp {info.dtb_path} {out}/dtb')
-          if info.dtbo_path and os.path.exists(info.dtbo_path):
-              os.system(f'cp {info.dtbo_path} {out}/dtbo')
-          " >> dumped_data/process_log.txt 2>&1 || true
+          # twrpdtgenの最新aikバイナリ(unpack_bootimg)の場所を探して実行
+          UNPACK_BIN=$(find / -name "unpack_bootimg" 2>/dev/null | head -n 1)
+          echo "Found unpack_bootimg at: $UNPACK_BIN" > dumped_data/log.txt
+
+          for name in boot vendor_boot init_boot dtbo; do
+            if [ -f "stock_imgs/${name}.img" ]; then
+              echo "=== Unpacking ${name}.img ===" >> dumped_data/log.txt
+              mkdir -p "dumped_data/${name}_raw"
+              $UNPACK_BIN --boot_img "stock_imgs/${name}.img" --out "dumped_data/${name}_raw" >> "dumped_data/${name}_header.txt" 2>&1 || true
+            fi
           done
-          
-          tree dumped_data generated_tree > dumped_data/folder_tree.txt || true
+
+          # vendor_bootのramdisk(lz4/gzip圧縮)を強制解凍して.koとfstabを取り出す
+          mkdir -p dumped_data/vendor_ramdisk_unpacked
+          cd dumped_data/vendor_ramdisk_unpacked
+          for r in ../vendor_boot_raw/vendor_ramdisk*; do
+            if [ -f "$r" ]; then
+              echo "Extracting $r" >> ../log.txt
+              lz4 -d -c "$r" 2>/dev/null | cpio -idmv >> ../log.txt 2>&1 || gzip -d -c "$r" 2>/dev/null | cpio -idmv >> ../log.txt 2>&1 || cpio -idmv < "$r" >> ../log.txt 2>&1 || true
+            fi
+          done
+          cd ../..
+
+          # bootとinit_bootのramdiskも解凍
+          mkdir -p dumped_data/init_ramdisk_unpacked
+          cd dumped_data/init_ramdisk_unpacked
+          for r in ../init_boot_raw/ramdisk* ../boot_raw/ramdisk*; do
+            if [ -f "$r" ]; then
+              lz4 -d -c "$r" 2>/dev/null | cpio -idmv >> ../log.txt 2>&1 || gzip -d -c "$r" 2>/dev/null | cpio -idmv >> ../log.txt 2>&1 || true
+            fi
+          done
+          cd ../..
+
+          # twrpdtgenも実行
+          python3 -m twrpdtgen stock_imgs/vendor_boot.img -o generated_tree/vendor_boot >> dumped_data/log.txt 2>&1 || true
+          python3 -m twrpdtgen stock_imgs/boot.img -o generated_tree/boot >> dumped_data/log.txt 2>&1 || true
+
+          tree dumped_data generated_tree > dumped_data/file_list.txt
 
       - name: 解析結果をZIPにまとめてアップロード
         uses: actions/upload-artifact@v4
         with:
-          name: Galaxian-Full-Dump
+          name: Galaxian-Full-Dump-V3
           path: |
             dumped_data/
             generated_tree/
           retention-days: 5
+
