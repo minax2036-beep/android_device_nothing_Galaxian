@@ -41,6 +41,7 @@ jobs:
 
       - name: OrangeFox コンパイル開始（約20〜30分）
         run: |
+          set +e
           cd /home/runner/fox_12.1
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL="C"
@@ -68,6 +69,7 @@ jobs:
           export FOX_DELETE_AROMAFM=1
           source build/envsetup.sh
           lunch twrp_Galaxian-eng
+          set -e
           mka adbd vendorbootimage
 
       - name: 完成したOrangeFoxイメージとZIPをアップロード
