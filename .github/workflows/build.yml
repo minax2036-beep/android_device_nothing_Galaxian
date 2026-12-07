@@ -7,11 +7,15 @@ jobs:
   build-fox:
     runs-on: ubuntu-latest
     steps:
-      - name: ディスク空き容量を確保（Androidビルドに必須）
+      - name: ディスク空き容量確保＆仮想RAM（Swap 16GB）を増設
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
           sudo docker image prune --all --force || true
-          df -h
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
 
       - name: ビルドに必要なパッケージを導入
         run: |
@@ -39,12 +43,16 @@ jobs:
           cp -r "$GITHUB_WORKSPACE" /home/runner/fox_12.1/device/nothing/Galaxian
           rm -f /home/runner/fox_12.1/device/nothing/Galaxian/vendorsetup.sh
 
-      - name: OrangeFox コンパイル開始（約20〜30分）
+      - name: OrangeFox コンパイル開始（テーマ指定＆仮想RAM使用）
         run: |
           set +e
           cd /home/runner/fox_12.1
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL="C"
+          export _JAVA_OPTIONS="-Xmx4g"
+          export TW_THEME=portrait_hdpi
+          export TARGET_SCREEN_WIDTH=1080
+          export TARGET_SCREEN_HEIGHT=2392
           export FOX_AB_DEVICE=1
           export FOX_VIRTUAL_AB_DEVICE=1
           export OF_AB_DEVICE_WITH_RECOVERY_PARTITION=0
