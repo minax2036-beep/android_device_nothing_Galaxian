@@ -1,4 +1,4 @@
-name: Dump Stock Boot V3
+name: Dump Stock Boot V4 (Pure Python Extractor)
 
 on:
   workflow_dispatch:
@@ -10,11 +10,10 @@ jobs:
       - name: リポジトリのチェックアウト
         uses: actions/checkout@v4
 
-      - name: 解析ツールをインストール
+      - name: 解凍ツールをインストール
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip cpio lz4 zstd gzip xz-utils device-tree-compiler tree
-          pip3 install twrpdtgen
+          sudo apt-get install -y cpio lz4 zstd gzip xz-utils device-tree-compiler tree
 
       - name: Releasesから4つの純正imgをダウンロード
         env:
@@ -25,55 +24,117 @@ jobs:
           gh release download stock-boot --repo ${{ github.repository }}
           ls -lh
 
-      - name: Google公式最新unpack_bootimgとtwrpdtgenで分解
+      - name: 純正bootとvendor_bootのバイナリを完全解析＆抽出
         run: |
-          mkdir -p dumped_data generated_tree
-          
-          # twrpdtgenの最新aikバイナリ(unpack_bootimg)の場所を探して実行
-          UNPACK_BIN=$(find / -name "unpack_bootimg" 2>/dev/null | head -n 1)
-          echo "Found unpack_bootimg at: $UNPACK_BIN" > dumped_data/log.txt
+          python3 - << 'EOF'
+          import os, struct, subprocess
 
-          for name in boot vendor_boot init_boot dtbo; do
-            if [ -f "stock_imgs/${name}.img" ]; then
-              echo "=== Unpacking ${name}.img ===" >> dumped_data/log.txt
-              mkdir -p "dumped_data/${name}_raw"
-              $UNPACK_BIN --boot_img "stock_imgs/${name}.img" --out "dumped_data/${name}_raw" >> "dumped_data/${name}_header.txt" 2>&1 || true
-            fi
-          done
+          os.makedirs("dumped_data", exist_ok=True)
 
-          # vendor_bootのramdisk(lz4/gzip圧縮)を強制解凍して.koとfstabを取り出す
-          mkdir -p dumped_data/vendor_ramdisk_unpacked
-          cd dumped_data/vendor_ramdisk_unpacked
-          for r in ../vendor_boot_raw/vendor_ramdisk*; do
-            if [ -f "$r" ]; then
-              echo "Extracting $r" >> ../log.txt
-              lz4 -d -c "$r" 2>/dev/null | cpio -idmv >> ../log.txt 2>&1 || gzip -d -c "$r" 2>/dev/null | cpio -idmv >> ../log.txt 2>&1 || cpio -idmv < "$r" >> ../log.txt 2>&1 || true
-            fi
-          done
+          def align(val, page_size):
+              return ((val + page_size - 1) // page_size) * page_size
+
+          # 1. boot.img (Header v3/v4) 解析
+          if os.path.exists("stock_imgs/boot.img"):
+              with open("stock_imgs/boot.img", "rb") as f:
+                  data = f.read()
+              magic = data[:8]
+              k_size, r_size, os_ver, hdr_size, _, _, _, _, hdr_ver = struct.unpack("<9I", data[8:44])
+              cmdline = data[44:44+1536].split(b'\x00')[0].decode('utf-8', errors='ignore')
+              os_patch_level = os_ver & 0x7ff
+              os_version = os_ver >> 11
+              ver_a = (os_version >> 14) & 0x7f
+              ver_b = (os_version >> 7) & 0x7f
+              ver_c = os_version & 0x7f
+              patch_y = 2000 + (os_patch_level >> 4)
+              patch_m = os_patch_level & 0xf
+
+              info_txt = f"""[boot.img]
+          magic: {magic}
+          header_version: {hdr_ver}
+          kernel_size: {k_size}
+          ramdisk_size: {r_size}
+          os_version: {ver_a}.{ver_b}.{ver_c}
+          os_patch_level: {patch_y}-{patch_m:02d}
+          cmdline: {cmdline}
+          """
+              print(info_txt)
+              with open("dumped_data/boot_info.txt", "w") as out:
+                  out.write(info_txt)
+
+              os.makedirs("dumped_data/boot_extracted", exist_ok=True)
+              page = 4096
+              k_off = page
+              r_off = k_off + align(k_size, page)
+              if k_size > 0:
+                  with open("dumped_data/boot_extracted/kernel", "wb") as kf:
+                      kf.write(data[k_off:k_off+k_size])
+              if r_size > 0:
+                  with open("dumped_data/boot_extracted/ramdisk.img", "wb") as rf:
+                      rf.write(data[r_off:r_off+r_size])
+
+          # 2. vendor_boot.img (Header v3/v4) 解析
+          if os.path.exists("stock_imgs/vendor_boot.img"):
+              with open("stock_imgs/vendor_boot.img", "rb") as f:
+                  data = f.read()
+              magic = data[:8]
+              hdr_ver, page_size, k_addr, r_addr, vr_size = struct.unpack("<5I", data[8:28])
+              cmdline = data[28:28+2048].split(b'\x00')[0].decode('utf-8', errors='ignore')
+              tags_addr, name_raw, hdr_size, dtb_size, dtb_addr = struct.unpack("<I16sIIQ", data[2076:2112])
+              board_name = name_raw.split(b'\x00')[0].decode('utf-8', errors='ignore')
+
+              vinfo_txt = f"""[vendor_boot.img]
+          magic: {magic}
+          header_version: {hdr_ver}
+          page_size: {page_size}
+          kernel_load_addr: 0x{k_addr:08x}
+          ramdisk_load_addr: 0x{r_addr:08x}
+          tags_load_addr: 0x{tags_addr:08x}
+          dtb_load_addr: 0x{dtb_addr:016x}
+          vendor_ramdisk_size: {vr_size}
+          dtb_size: {dtb_size}
+          board_name: {board_name}
+          cmdline: {cmdline}
+          """
+              if hdr_ver >= 4:
+                  vr_table_size, vr_entry_num, vr_entry_size, bootconfig_size = struct.unpack("<4I", data[2112:2128])
+                  vinfo_txt += f"vendor_ramdisk_table_size: {vr_table_size}\nbootconfig_size: {bootconfig_size}\n"
+
+              print(vinfo_txt)
+              with open("dumped_data/vendor_boot_info.txt", "w") as out:
+                  out.write(vinfo_txt)
+
+              os.makedirs("dumped_data/vendor_boot_extracted", exist_ok=True)
+              vr_off = align(hdr_size, page_size)
+              dtb_off = vr_off + align(vr_size, page_size)
+              if vr_size > 0:
+                  with open("dumped_data/vendor_boot_extracted/vendor_ramdisk.img", "wb") as vrf:
+                      vrf.write(data[vr_off:vr_off+vr_size])
+              if dtb_size > 0:
+                  with open("dumped_data/vendor_boot_extracted/dtb.img", "wb") as df:
+                      df.write(data[dtb_off:dtb_off+dtb_size])
+              if hdr_ver >= 4 and bootconfig_size > 0:
+                  bc_off = dtb_off + align(dtb_size, page_size) + align(vr_table_size, page_size)
+                  bc_txt = data[bc_off:bc_off+bootconfig_size].decode('utf-8', errors='ignore')
+                  with open("dumped_data/vendor_boot_extracted/bootconfig.txt", "w") as bcf:
+                      bcf.write(bc_txt)
+          EOF
+
+      - name: 抽出したvendor_ramdiskを解凍して.koとfstabを取り出す
+        run: |
+          mkdir -p dumped_data/vendor_ramdisk_files
+          cd dumped_data/vendor_ramdisk_files
+          if [ -f "../vendor_boot_extracted/vendor_ramdisk.img" ]; then
+            lz4 -d -c ../vendor_boot_extracted/vendor_ramdisk.img | cpio -idmv || gzip -d -c ../vendor_boot_extracted/vendor_ramdisk.img | cpio -idmv || true
+          fi
           cd ../..
-
-          # bootとinit_bootのramdiskも解凍
-          mkdir -p dumped_data/init_ramdisk_unpacked
-          cd dumped_data/init_ramdisk_unpacked
-          for r in ../init_boot_raw/ramdisk* ../boot_raw/ramdisk*; do
-            if [ -f "$r" ]; then
-              lz4 -d -c "$r" 2>/dev/null | cpio -idmv >> ../log.txt 2>&1 || gzip -d -c "$r" 2>/dev/null | cpio -idmv >> ../log.txt 2>&1 || true
-            fi
-          done
-          cd ../..
-
-          # twrpdtgenも実行
-          python3 -m twrpdtgen stock_imgs/vendor_boot.img -o generated_tree/vendor_boot >> dumped_data/log.txt 2>&1 || true
-          python3 -m twrpdtgen stock_imgs/boot.img -o generated_tree/boot >> dumped_data/log.txt 2>&1 || true
-
-          tree dumped_data generated_tree > dumped_data/file_list.txt
+          find dumped_data -maxdepth 5 > dumped_data/extracted_tree.txt
+          cat dumped_data/extracted_tree.txt
 
       - name: 解析結果をZIPにまとめてアップロード
         uses: actions/upload-artifact@v4
         with:
-          name: Galaxian-Full-Dump-V3
-          path: |
-            dumped_data/
-            generated_tree/
+          name: Galaxian-Pure-Dump
+          path: dumped_data/
           retention-days: 5
 
