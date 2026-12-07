@@ -13,8 +13,8 @@ jobs:
       - name: 必要な解析ツールをインストール
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip cpio lz4 zstd p7zip-full
-          pip3 install twrpdtgen
+          sudo apt-get install -y python3-pip cpio lz4 zstd p7zip-full device-tree-compiler
+          pip3 install twrpdtgen mkbootimg
 
       - name: Releasesから純正boot一式を自動ダウンロード
         env:
@@ -25,18 +25,13 @@ jobs:
           gh release download stock-boot --repo ${{ github.repository }} || true
           ls -lh
 
-      - name: AOSP公式unpack_bootimgを取得
-        run: |
-          git clone --depth=1 https://googlesource.com
-          chmod +x mkbootimg/unpack_bootimg.py
-
       - name: 全bootイメージの分解＆ヘッダー情報抽出
         run: |
           mkdir -p dumped_data
           for img in boot vendor_boot init_boot dtbo; do
             if [ -f "stock_imgs/${img}.img" ]; then
               echo "=== Unpacking ${img}.img ==="
-              python3 mkbootimg/unpack_bootimg.py --boot_img "stock_imgs/${img}.img" --out "dumped_data/${img}_out" > "dumped_data/${img}_header.txt" 2>&1 || true
+              unpack_bootimg --boot_img "stock_imgs/${img}.img" --out "dumped_data/${img}_out" > "dumped_data/${img}_header.txt" 2>&1 || true
             fi
           done
 
