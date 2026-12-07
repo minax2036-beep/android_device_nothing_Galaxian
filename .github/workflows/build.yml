@@ -42,6 +42,8 @@ jobs:
           mkdir -p /home/runner/fox_12.1/device/nothing
           cp -r "$GITHUB_WORKSPACE" /home/runner/fox_12.1/device/nothing/Galaxian
           rm -f /home/runner/fox_12.1/device/nothing/Galaxian/vendorsetup.sh
+          printf "\nAB_OTA_UPDATER := true\nAB_OTA_PARTITIONS := boot init_boot vendor_boot dtbo odm product system system_dlkm system_ext vendor vendor_dlkm\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/BoardConfig.mk
+          printf "\nPRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/twrp_Galaxian.mk
 
       - name: OrangeFox コンパイル開始（チェック無力化＆仮想RAM使用）
         run: |
@@ -51,7 +53,6 @@ jobs:
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL="C"
           export _JAVA_OPTIONS="-Xmx4g"
-          export AB_OTA_UPDATER=true
           export TW_MAX_BRIGHTNESS=3442
           export TW_DEFAULT_BRIGHTNESS=1200
           export TW_BRIGHTNESS_PATH="/sys/class/leds/lcd-backlight/brightness"
