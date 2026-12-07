@@ -10,64 +10,64 @@ jobs:
       - name: リポジトリのチェックアウト
         uses: actions/checkout@v4
 
-      - name: 必要な解析ツールをインストール
+      - name: 解析ツール一式をインストール
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip cpio lz4 zstd p7zip-full device-tree-compiler abootimg
+          sudo apt-get install -y python3-pip cpio lz4 zstd p7zip-full device-tree-compiler binwalk tree
           pip3 install twrpdtgen
 
-      - name: Releasesから純正boot一式を自動ダウンロード
+      - name: Releasesからファイルを全部ダウンロードして名前を確認
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p stock_imgs
           cd stock_imgs
-          gh release download stock-boot --repo ${{ github.repository }} || true
+          gh release download --repo ${{ github.repository }} || true
+          echo "=== ダウンロードされたファイル一覧 ==="
           ls -lh
 
-      - name: twrpdtgenでデバイスツリー雛形＆全boot解析を実行
+      - name: 全イメージを強制分解＆ツリー生成（ログ全部保存）
         run: |
-          mkdir -p generated_tree dumped_data
-          if [ -f "stock_imgs/vendor_boot.img" ]; then
-            python3 -m twrpdtgen "stock_imgs/vendor_boot.img" -o generated_tree/from_vendor_boot || true
-          fi
-          if [ -f "stock_imgs/boot.img" ]; then
-            python3 -m twrpdtgen "stock_imgs/boot.img" -o generated_tree/from_boot || true
-          fi
-          if [ -f "stock_imgs/init_boot.img" ]; then
-            python3 -m twrpdtgen "stock_imgs/init_boot.img" -o generated_tree/from_init_boot || true
-          fi
-
-      - name: vendor_bootのRamdiskの中身（.koモジュールやfstab）を全部取り出す
-        run: |
-          mkdir -p dumped_data/vendor_ramdisk_files
-          # twrpdtgenが一時展開したデータやimgからramdiskを抽出
-          python3 -c '
-          import os, subprocess
+          mkdir -p dumped_data generated_tree
+          ls -la stock_imgs > dumped_data/downloaded_files.txt
+          
+          for f in stock_imgs/*; do
+            fname=$(basename "$f")
+            echo "=== Processing $fname ===" >> dumped_data/process_log.txt
+            
+            # twrpdtgenを試す
+            python3 -m twrpdtgen "$f" -o "generated_tree/${fname}_tree" >> dumped_data/process_log.txt 2>&1 || true
+            
+            # Python AIKで中身を強制抽出
+            python3 -c "
+          import os
           from pathlib import Path
           from sebaubuntu_libs.libaik import AIKManager
           aik = AIKManager()
-          for name in ["boot", "vendor_boot", "init_boot", "dtbo"]:
-              p = Path(f"stock_imgs/{name}.img")
-              if p.exists():
-                  print(f"=== Extracting {name}.img ===")
-                  info = aik.unpackimg(p)
-                  out_dir = Path(f"dumped_data/{name}_unpacked")
-                  out_dir.mkdir(parents=True, exist_ok=True)
-                  with open(out_dir / "header_info.txt", "w") as f:
-                      f.write(str(vars(info)))
-                  os.system(f"cp -r {info.ramdisk_path}/* {out_dir}/ 2>/dev/null || true")
-                  os.system(f"cp -r {info.kernel_path} {out_dir}/ 2>/dev/null || true")
-                  os.system(f"cp -r {info.dtb_path} {out_dir}/ 2>/dev/null || true")
-                  os.system(f"cp -r {info.dtbo_path} {out_dir}/ 2>/dev/null || true")
-          ' || true
+          p = Path('$f')
+          info = aik.unpackimg(p)
+          out = Path('dumped_data/${fname}_extracted')
+          out.mkdir(parents=True, exist_ok=True)
+          with open(out / 'header_info.txt', 'w') as hf:
+              hf.write(str(vars(info)))
+          if info.ramdisk_path and os.path.exists(info.ramdisk_path):
+              os.system(f'cp -r {info.ramdisk_path} {out}/ramdisk')
+          if info.kernel_path and os.path.exists(info.kernel_path):
+              os.system(f'cp {info.kernel_path} {out}/kernel')
+          if info.dtb_path and os.path.exists(info.dtb_path):
+              os.system(f'cp {info.dtb_path} {out}/dtb')
+          if info.dtbo_path and os.path.exists(info.dtbo_path):
+              os.system(f'cp {info.dtbo_path} {out}/dtbo')
+          " >> dumped_data/process_log.txt 2>&1 || true
+          done
+          
+          tree dumped_data generated_tree > dumped_data/folder_tree.txt || true
 
       - name: 解析結果をZIPにまとめてアップロード
         uses: actions/upload-artifact@v4
         with:
-          name: Galaxian-Dumped-Result
+          name: Galaxian-Full-Dump
           path: |
             dumped_data/
             generated_tree/
           retention-days: 5
-
