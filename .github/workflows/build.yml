@@ -37,11 +37,58 @@ jobs:
       - name: リポジトリをチェックアウト
         uses: actions/checkout@v4
 
-      - name: 自作の完全純正デバイスツリーを配置
+      - name: 自作の完全純正デバイスツリーを配置＆BoardConfig補完
         run: |
           mkdir -p /home/runner/fox_12.1/device/nothing
           cp -r "$GITHUB_WORKSPACE" /home/runner/fox_12.1/device/nothing/Galaxian
           rm -f /home/runner/fox_12.1/device/nothing/Galaxian/vendorsetup.sh
+          cat << 'EOF' >> /home/runner/fox_12.1/device/nothing/Galaxian/BoardConfig.mk
+
+          # Ensure all critical OrangeFox & Galaxian flags are present
+          AB_OTA_UPDATER := true
+          AB_OTA_PARTITIONS += boot init_boot vendor_boot dtbo odm product system system_dlkm system_ext vendor vendor_dlkm
+          BOARD_USES_METADATA_PARTITION := true
+          BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT := true
+          BOARD_INCLUDE_RECOVERY_DTBO := true
+          BOARD_VENDOR_BOOTIMAGE_PARTITION_SIZE := 67108864
+          BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
+          BOARD_INIT_BOOT_IMAGE_PARTITION_SIZE := 8388608
+          BOARD_DTBOIMG_PARTITION_SIZE := 8388608
+          BOARD_SUPER_PARTITION_SIZE := 9126805504
+          BOARD_SUPER_PARTITION_GROUPS := main
+          BOARD_MAIN_SIZE := 9122611200
+          BOARD_MAIN_PARTITION_LIST := system system_ext product vendor odm vendor_dlkm odm_dlkm system_dlkm
+          TARGET_USERIMAGES_USE_EXT4 := true
+          TARGET_USERIMAGES_USE_F2FS := true
+          BOARD_HAS_LARGE_FILESYSTEM := true
+          TARGET_RECOVERY_PIXEL_FORMAT := BGRA_8888
+          TARGET_RECOVERY_FSTAB := device/nothing/Galaxian/recovery/root/system/etc/recovery.fstab
+          TW_LOAD_VENDOR_MODULES := $(shell cat device/nothing/Galaxian/prebuilt/modules/modules.load.recovery | tr '\n' ' ')
+          BOARD_VENDOR_KERNEL_MODULES := $(wildcard device/nothing/Galaxian/prebuilt/modules/*.ko)
+          TW_INCLUDE_CRYPTO := true
+          TW_INCLUDE_CRYPTO_FBE := true
+          TW_INCLUDE_FBE_METADATA_DECRYPT := true
+          TW_USE_FSCRYPT_POLICY := 2
+          BOARD_USES_QCOM_FBE_DECRYPTION := false
+          PLATFORM_SECURITY_PATCH := 2099-12-31
+          VENDOR_SECURITY_PATCH := 2099-12-31
+          PLATFORM_VERSION := 99.87.36
+          PLATFORM_VERSION_LAST_STABLE := $(PLATFORM_VERSION)
+          TW_THEME := portrait_hdpi
+          TW_EXTRA_LANGUAGES := true
+          TW_SCREEN_BLANK_ON_BOOT := true
+          TW_INPUT_BLACKLIST := "hbtp_vm"
+          TW_USE_TOOLBOX := true
+          TW_INCLUDE_REPACKTOOLS := true
+          TW_INCLUDE_RESETPROP := true
+          TW_INCLUDE_LIBRESETPROP := true
+          TW_INCLUDE_LPTOOLS := true
+          TW_INCLUDE_NTFS_3G := true
+          TW_NO_SCREEN_BLANK := true
+          TW_MAX_BRIGHTNESS := 3442
+          TW_DEFAULT_BRIGHTNESS := 1200
+          TW_BRIGHTNESS_PATH := "/sys/class/leds/lcd-backlight/brightness"
+          EOF
 
       - name: OrangeFox コンパイル開始（テーマ指定＆仮想RAM使用）
         run: |
