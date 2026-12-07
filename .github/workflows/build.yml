@@ -91,6 +91,6 @@ jobs:
         with:
           name: OrangeFox-Galaxian-Unofficial
           path: |
-            /home/runner/fox_12.1/out/target/product/Galaxian/OrangeFox*.zip
-            /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot.img
+            /home/runner/fox_12.1/out/target/product/Galaxian/*.zip
+            /home/runner/fox_12.1/out/target/product/Galaxian/*.img
           retention-days: 7
