@@ -20,16 +20,15 @@ jobs:
             libc6-dev-i386 x11proto-core-dev libx11-dev lib32z1-dev libgl1-mesa-dev \
             libxml2-utils xsltproc unzip fontconfig python3 python-is-python3 cpio lz4 zstd bc repo
 
-      - name: OrangeFox 12.1 ソースコードを同期（約15〜20分）
+      - name: OrangeFox公式同期スクリプトでソースコードを取得（約15〜20分）
         run: |
-          mkdir -p ~/fox_12.1
-          cd ~/fox_12.1
           git config --global user.name "Builder"
           git config --global user.email "builder@localhost"
           git config --global color.ui false
-          MANIFEST_URL="https://gitlab.com""/OrangeFox/sync.git"
-          repo init --depth=1 -u "$MANIFEST_URL" -b fox_12.1
-          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
+          SYNC_URL="https://gitlab.com""/OrangeFox/sync.git"
+          git clone "$SYNC_URL" ~/fox_sync
+          cd ~/fox_sync
+          ./orangefox_sync.sh --branch 12.1 --path ~/fox_12.1
 
       - name: 自作の完全純正デバイスツリーを配置
         uses: actions/checkout@v4
