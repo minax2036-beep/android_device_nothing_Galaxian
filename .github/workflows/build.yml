@@ -1,0 +1,54 @@
+name: Build OrangeFox Recovery for Galaxian
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-fox:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ディスク空き容量を確保（Androidビルドに必須）
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
+          sudo docker image prune --all --force || true
+          df -h
+
+      - name: ビルドに必要なパッケージを導入
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-core gnupg flex bison build-essential zip curl zlib1g-dev \
+            libc6-dev-i386 x11proto-core-dev libx11-dev lib32z1-dev libgl1-mesa-dev \
+            libxml2-utils xsltproc unzip fontconfig python3 python-is-python3 cpio lz4 zstd bc repo
+
+      - name: OrangeFox 14.1 ソースコードを同期（約15〜20分）
+        run: |
+          mkdir -p ~/fox_14.1
+          cd ~/fox_14.1
+          git config --global user.name "Builder"
+          git config --global user.email "builder@localhost"
+          git config --global color.ui false
+          MANIFEST_URL="https://gitlab.com""/OrangeFox/sync.git"
+          repo init --depth=1 -u "$MANIFEST_URL" -b fox_14.1
+          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
+
+      - name: 自作の完全純正デバイスツリーを配置
+        uses: actions/checkout@v4
+        with:
+          path: ~/fox_14.1/device/nothing/Galaxian
+
+      - name: OrangeFox コンパイル開始（約20〜30分）
+        run: |
+          cd ~/fox_14.1
+          source build/envsetup.sh
+          source device/nothing/Galaxian/vendorsetup.sh
+          lunch twrp_Galaxian-eng
+          mka adbd vendorbootimage
+
+      - name: 完成したOrangeFoxイメージとZIPをアップロード
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrangeFox-Galaxian-Unofficial
+          path: |
+            ~/fox_14.1/out/target/product/Galaxian/OrangeFox*.zip
+            ~/fox_14.1/out/target/product/Galaxian/vendor_boot.img
+          retention-days: 7
