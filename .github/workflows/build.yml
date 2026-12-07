@@ -11,10 +11,10 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
           sudo docker image prune --all --force || true
-          sudo fallocate -l 16G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+          sudo fallocate -l 16G /mnt/swapfile_fox
+          sudo chmod 600 /mnt/swapfile_fox
+          sudo mkswap /mnt/swapfile_fox
+          sudo swapon /mnt/swapfile_fox
           free -h
 
       - name: ビルドに必要なパッケージを導入
