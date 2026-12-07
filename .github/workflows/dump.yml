@@ -128,15 +128,16 @@ jobs:
             lz4 -d -c ../vendor_boot_extracted/vendor_ramdisk.img | cpio -idmv || gzip -d -c ../vendor_boot_extracted/vendor_ramdisk.img | cpio -idmv || true
           fi
           cd ../..
-          find dumped_data -maxdepth 5 > dumped_data/extracted_tree.txt
-          cat dumped_data/extracted_tree.txt
+          find dumped_data -maxdepth 6 > dumped_data/extracted_tree.txt
 
-      - name: アクセス権限を修正
-        run: sudo chmod -R 755 dumped_data
+      - name: ショートカットを辿らずに1個のアーカイブに圧縮
+        run: |
+          sudo tar -czf Galaxian-Pure-Dump.tar.gz dumped_data
+          ls -lh Galaxian-Pure-Dump.tar.gz
 
-      - name: 解析結果をZIPにまとめてアップロード
+      - name: 解析結果をアップロード
         uses: actions/upload-artifact@v4
         with:
           name: Galaxian-Pure-Dump
-          path: dumped_data/
+          path: Galaxian-Pure-Dump.tar.gz
           retention-days: 5
