@@ -45,7 +45,7 @@ jobs:
           printf "\nAB_OTA_UPDATER := true\nAB_OTA_PARTITIONS := boot init_boot vendor_boot dtbo odm product system system_ext vendor vendor_dlkm\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/BoardConfig.mk
           printf "\nPRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/twrp_Galaxian.mk
 
-      - name: OrangeFox コンパイル開始（最終ビルド！）
+      - name: OrangeFox コンパイル開始（vendor_boot.img生成！）
         run: |
           set +e
           cd /home/runner/fox_12.1
@@ -84,7 +84,7 @@ jobs:
           source build/envsetup.sh
           lunch twrp_Galaxian-eng
           set -e
-          mka recoveryimage
+          mka recoveryimage vendorbootimage
 
       - name: 完成したOrangeFoxイメージとZIPをアップロード
         uses: actions/upload-artifact@v4
