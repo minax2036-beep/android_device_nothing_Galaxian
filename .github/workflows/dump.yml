@@ -27,7 +27,7 @@ jobs:
       - name: 純正bootとvendor_bootのバイナリを完全解析＆抽出
         run: |
           python3 - << 'EOF'
-          import os, struct, subprocess
+          import os, struct
 
           os.makedirs("dumped_data", exist_ok=True)
 
@@ -131,10 +131,12 @@ jobs:
           find dumped_data -maxdepth 5 > dumped_data/extracted_tree.txt
           cat dumped_data/extracted_tree.txt
 
+      - name: アクセス権限を修正
+        run: sudo chmod -R 755 dumped_data
+
       - name: 解析結果をZIPにまとめてアップロード
         uses: actions/upload-artifact@v4
         with:
           name: Galaxian-Pure-Dump
           path: dumped_data/
           retention-days: 5
-
