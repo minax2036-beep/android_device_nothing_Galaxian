@@ -42,7 +42,7 @@ jobs:
           mkdir -p /home/runner/fox_12.1/device/nothing
           cp -r "$GITHUB_WORKSPACE" /home/runner/fox_12.1/device/nothing/Galaxian
           rm -f /home/runner/fox_12.1/device/nothing/Galaxian/vendorsetup.sh
-          printf "\nAB_OTA_UPDATER := true\nAB_OTA_PARTITIONS := boot init_boot vendor_boot dtbo odm product system system_ext vendor vendor_dlkm\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/BoardConfig.mk
+          printf "\nAB_OTA_UPDATER := true\nAB_OTA_PARTITIONS := boot init_boot vendor_boot dtbo odm product system system_ext vendor vendor_dlkm\nBOARD_INCLUDE_DTB_IN_BOOTIMG := true\nBOARD_MKBOOTIMG_ARGS += --dtb device/nothing/Galaxian/prebuilt/dtb.img\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/BoardConfig.mk
           printf "\nPRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/twrp_Galaxian.mk
 
       - name: OrangeFox コンパイル開始（vendor_boot.img生成！）
@@ -95,3 +95,4 @@ jobs:
             /home/runner/fox_12.1/out/target/product/Galaxian/*.zip
             /home/runner/fox_12.1/out/target/product/Galaxian/*.img
           retention-days: 7
+
