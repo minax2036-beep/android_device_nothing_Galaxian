@@ -84,7 +84,7 @@ jobs:
           source build/envsetup.sh
           lunch twrp_Galaxian-eng
           set -e
-          mka recoveryimage vendorbootimage
+          mka ramdisk recoveryimage vendorbootimage
 
       - name: 完成したOrangeFoxイメージとZIPをアップロード
         uses: actions/upload-artifact@v4
