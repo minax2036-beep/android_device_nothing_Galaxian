@@ -53,7 +53,7 @@ jobs:
           printf "\nAB_OTA_UPDATER := true\nAB_OTA_PARTITIONS := boot init_boot vendor_boot dtbo odm product system system_ext vendor vendor_dlkm\nBOARD_INCLUDE_DTB_IN_BOOTIMG := true\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/BoardConfig.mk
           printf "\nPRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/twrp_Galaxian.mk
 
-      - name: OrangeFox コンパイル開始（ccache有効）
+      - name: OrangeFox コンパイル開始（init_second_stage＋vendorbootimage）
         run: |
           set +e
           cd /home/runner/fox_12.1
@@ -98,9 +98,9 @@ jobs:
           source build/envsetup.sh
           lunch twrp_Galaxian-eng
           set -e
-          mka vendorbootimage
+          mka init_second_stage vendorbootimage
 
-      - name: 純正vendor_bootと合体（init及びfstab完全補完版）
+      - name: 純正vendor_bootと合体（12.1製init及びfstab完全同梱版）
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -111,13 +111,14 @@ jobs:
           MKBOOT=/home/runner/fox_12.1/system/tools/mkbootimg/mkbootimg.py
           MKBOOT_ARGS=$(python3 "$UNPACK" --boot_img vendor_boot.img --out stock --format=mkbootimg)
 
-          # ビルドしたOrangeFoxのrecovery/root一式（12.1の/system/bin/initとlibbase.soを完全同梱）を展開して固める
           OUT_DIR=/home/runner/fox_12.1/out/target/product/Galaxian
           cd /home/runner/repack/fox_root
           gzip -d -c "$OUT_DIR/obj/PACKAGING/vendor_ramdisk_fragments_intermediates/recovery.cpio.gz" | cpio -idmv
-          # もしrecovery/root側に新しいバイナリやinitがあれば確実に上書きコピー
-          cp -af "$OUT_DIR/recovery/root/"* . 2>/dev/null || true
-          mkdir -p etc system/etc
+          mkdir -p system/bin etc system/etc
+          INIT_BIN=$(find "$OUT_DIR" -name "init" -type f | head -n 1)
+          echo "Found INIT_BIN: $INIT_BIN"
+          cp -f "$INIT_BIN" system/bin/init
+          chmod 755 system/bin/init
           [ -f "system/etc/recovery.fstab" ] && cp -f system/etc/recovery.fstab etc/recovery.fstab
           ls -la system/bin/init etc/recovery.fstab
           find . | cpio -o -H newc | lz4 -l -12 > /home/runner/repack/stock/vendor_ramdisk01
