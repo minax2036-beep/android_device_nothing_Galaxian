@@ -111,7 +111,6 @@ jobs:
           MKBOOT=/home/runner/fox_12.1/system/tools/mkbootimg/mkbootimg.py
           python3 "$UNPACK" --boot_img vendor_boot.img --out stock > unpack_log.txt
           cat unpack_log.txt
-          # ビルドしたOrangeFoxのrecovery ramdiskを特定してlz4圧縮
           FOX_CPIO=$(find /home/runner/fox_12.1/out/target/product/Galaxian -name "ramdisk-recovery.cpio*" -o -name "recovery.cpio*" | head -n 1)
           echo "Found FOX_CPIO: $FOX_CPIO"
           if [[ "$FOX_CPIO" == *.gz ]]; then
@@ -121,7 +120,7 @@ jobs:
           else
             lz4 -l -12 "$FOX_CPIO" fox_recovery.lz4
           fi
-          python3 "$MKBOOT" --header_version 4 --pagesize 4096 --base 0x40000000 --kernel_offset 0x00000000 --ramdisk_offset 0x26f00000 --tags_offset 0x07c80000 --dtb_offset 0x07c80000 --vendor_cmdline "bootopt=64S3,32N2,64N2 log_buf_len=1M ignore_loglevel printk.devkmsg=on" --board "mgvi_64_64only_ww_armv82" --dtb stock/dtb --vendor_bootconfig stock/bootconfig --ramdisk_type PLATFORM --ramdisk_name "" --vendor_ramdisk stock/vendor_ramdisk00 --ramdisk_type RECOVERY --ramdisk_name recovery --vendor_ramdisk fox_recovery.lz4 --vendor_boot /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
+          python3 "$MKBOOT" --header_version 4 --pagesize 4096 --base 0x40000000 --kernel_offset 0x00000000 --ramdisk_offset 0x26f00000 --tags_offset 0x07c80000 --dtb_offset 0x07c80000 --vendor_cmdline "bootopt=64S3,32N2,64N2 log_buf_len=1M ignore_loglevel printk.devkmsg=on" --board "" --dtb stock/dtb --vendor_bootconfig stock/bootconfig --ramdisk_type PLATFORM --ramdisk_name "" --vendor_ramdisk stock/vendor_ramdisk00 --ramdisk_type RECOVERY --ramdisk_name recovery --vendor_ramdisk fox_recovery.lz4 --vendor_boot /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
           ls -lh /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
 
       - name: 完成した合体版vendor_bootイメージをアップロード
