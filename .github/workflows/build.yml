@@ -100,29 +100,51 @@ jobs:
           set -e
           mka vendorbootimage
 
-      - name: 純正vendor_bootと合体（init_boot保護＆KernelSU互換版）
+      - name: 純正vendor_bootと合体（ライブラリ完全分離＆純正5列fstab版）
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p /home/runner/repack/stock /home/runner/repack/fox_root
+          mkdir -p /home/runner/repack/stock /home/runner/repack/stock_plat /home/runner/repack/fox_root
           cd /home/runner/repack
           gh release download stock-boot --repo ${{ github.repository }} -p "vendor_boot.img"
           UNPACK=/home/runner/fox_12.1/system/tools/mkbootimg/unpack_bootimg.py
           MKBOOT=/home/runner/fox_12.1/system/tools/mkbootimg/mkbootimg.py
           MKBOOT_ARGS=$(python3 "$UNPACK" --boot_img vendor_boot.img --out stock --format=mkbootimg)
 
+          # 純正platform ramdiskから本物の5列fstab.mt6878を抽出
+          cd /home/runner/repack/stock_plat
+          lz4 -d -c /home/runner/repack/stock/vendor_ramdisk00 | cpio -idmv || true
+          STOCK_FSTAB=$(find . -name "fstab.mt6878" -o -name "fstab.*" | head -n 1)
+          echo "Found STOCK_FSTAB: $STOCK_FSTAB"
+
           OUT_DIR=/home/runner/fox_12.1/out/target/product/Galaxian
           cd /home/runner/repack/fox_root
           gzip -d -c "$OUT_DIR/obj/PACKAGING/vendor_ramdisk_fragments_intermediates/recovery.cpio.gz" | cpio -idmv
 
-          # init_boot内のAndroid 15/16純正initと基本ライブラリを上書きしないように衝突ファイルを削除
+          # init_boot内のAndroid 15/16 initが一切クラッシュしないよう、12.1ライブラリを/twrp_libsへ完全隔離！
           rm -f system/bin/init init init.real
-          rm -f system/lib64/libbase.so system/lib64/libc++.so system/lib64/liblog.so system/lib64/libutils.so system/lib64/libcutils.so system/lib64/libcrypto.so
-          rm -f system/lib/libbase.so system/lib/libc++.so system/lib/liblog.so system/lib/libutils.so system/lib/libcutils.so
+          mkdir -p twrp_libs/lib64 twrp_libs/lib
+          [ -d "system/lib64" ] && cp -af system/lib64/* twrp_libs/lib64/ && rm -rf system/lib64/*
+          [ -d "system/lib" ] && cp -af system/lib/* twrp_libs/lib/ && rm -rf system/lib/*
 
-          # fstabを/etcと/system/etcの両方に確実に配置
+          # initが読む5列形式の純正fstabを/etc/recovery.fstabに配置（TWRP用4列は/system/etc/twrp.flagsに配置）
           mkdir -p etc system/etc
-          [ -f "system/etc/recovery.fstab" ] && cp -f system/etc/recovery.fstab etc/recovery.fstab
+          [ -f "system/etc/recovery.fstab" ] && cp -f system/etc/recovery.fstab system/etc/twrp.flags
+          if [ -n "$STOCK_FSTAB" ]; then
+            cp -f "/home/runner/repack/stock_plat/$STOCK_FSTAB" etc/recovery.fstab
+            cp -f "/home/runner/repack/stock_plat/$STOCK_FSTAB" system/etc/recovery.fstab
+          fi
+
+          # recoveryサービスが隔離ライブラリ(/twrp_libs)を使うようにinit.recovery.mt6878.rcへ追記
+          cat << 'EOF' >> init.recovery.mt6878.rc
+
+          service recovery /system/bin/recovery
+              user root
+              group root
+              disabled
+              seclabel u:r:recovery:s0
+              setenv LD_LIBRARY_PATH /twrp_libs/lib64:/twrp_libs/lib:/system/lib64:/system/lib
+          EOF
 
           find . | cpio -o -H newc | lz4 -l -12 > /home/runner/repack/stock/vendor_ramdisk01
 
@@ -137,4 +159,3 @@ jobs:
           path: |
             /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
           retention-days: 7
-
