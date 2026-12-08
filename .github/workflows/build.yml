@@ -17,12 +17,20 @@ jobs:
           sudo swapon /mnt/swapfile_fox
           free -h
 
-      - name: ビルドに必要なパッケージを導入
+      - name: ビルドに必要なパッケージを導入（ccache含む）
         run: |
           sudo apt-get update
           sudo apt-get install -y git-core gnupg flex bison build-essential zip curl zlib1g-dev \
             libc6-dev-i386 x11proto-core-dev libx11-dev lib32z1-dev libgl1-mesa-dev \
-            libxml2-utils xsltproc unzip fontconfig python3 python-is-python3 cpio lz4 zstd bc repo
+            libxml2-utils xsltproc unzip fontconfig python3 python-is-python3 cpio lz4 zstd bc repo ccache
+
+      - name: ccache（ビルドキャッシュ）を復元
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-galaxian-${{ github.run_id }}
+          restore-keys: |
+            ccache-galaxian-
 
       - name: OrangeFox公式同期スクリプトでソースコードを取得（約5分）
         run: |
@@ -45,13 +53,17 @@ jobs:
           printf "\nAB_OTA_UPDATER := true\nAB_OTA_PARTITIONS := boot init_boot vendor_boot dtbo odm product system system_ext vendor vendor_dlkm\nBOARD_INCLUDE_DTB_IN_BOOTIMG := true\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/BoardConfig.mk
           printf "\nPRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/twrp_Galaxian.mk
 
-      - name: OrangeFox コンパイル開始
+      - name: OrangeFox コンパイル開始（ccache有効）
         run: |
           set +e
           cd /home/runner/fox_12.1
           mkdir -p /home/runner/fox_12.1/out/target/product/Galaxian/root
           cp device/nothing/Galaxian/prebuilt/dtb.img /home/runner/fox_12.1/out/target/product/Galaxian/dtb.img
           echo "" > build/make/core/artifact_path_requirements.mk
+          export USE_CCACHE=1
+          export CCACHE_EXEC=/usr/bin/ccache
+          export CCACHE_DIR=/home/runner/.ccache
+          ccache -M 10G
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL="C"
           export _JAVA_OPTIONS="-Xmx4g"
@@ -95,13 +107,21 @@ jobs:
           mkdir -p /home/runner/repack/stock
           cd /home/runner/repack
           gh release download stock-boot --repo ${{ github.repository }} -p "vendor_boot.img"
-          UNPACK=/home/runner/fox_12.1/out/host/linux-x86/bin/unpack_bootimg
-          MKBOOT=/home/runner/fox_12.1/out/host/linux-x86/bin/mkbootimg
-          $UNPACK --boot_img vendor_boot.img --out stock > unpack_log.txt
+          UNPACK=/home/runner/fox_12.1/system/tools/mkbootimg/unpack_bootimg.py
+          MKBOOT=/home/runner/fox_12.1/system/tools/mkbootimg/mkbootimg.py
+          python3 "$UNPACK" --boot_img vendor_boot.img --out stock > unpack_log.txt
           cat unpack_log.txt
-          # ビルドしたOrangeFoxのrecovery.cpio.gzをlz4圧縮に変換して差し替え
-          gzip -d -c /home/runner/fox_12.1/out/target/product/Galaxian/obj/PACKAGING/vendor_ramdisk_fragments_intermediates/recovery.cpio.gz | lz4 -l -12 > fox_recovery.lz4
-          $MKBOOT --header_version 4 --pagesize 4096 --base 0x40000000 --kernel_offset 0x00000000 --ramdisk_offset 0x26f00000 --tags_offset 0x07c80000 --dtb_offset 0x07c80000 --vendor_cmdline "bootopt=64S3,32N2,64N2 log_buf_len=1M ignore_loglevel printk.devkmsg=on" --board "mgvi_64_64only_ww_armv82" --dtb stock/dtb --vendor_bootconfig stock/bootconfig --ramdisk_type PLATFORM --ramdisk_name "" --vendor_ramdisk stock/vendor_ramdisk00 --ramdisk_type RECOVERY --ramdisk_name recovery --vendor_ramdisk fox_recovery.lz4 --vendor_boot /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
+          # ビルドしたOrangeFoxのrecovery ramdiskを特定してlz4圧縮
+          FOX_CPIO=$(find /home/runner/fox_12.1/out/target/product/Galaxian -name "ramdisk-recovery.cpio*" -o -name "recovery.cpio*" | head -n 1)
+          echo "Found FOX_CPIO: $FOX_CPIO"
+          if [[ "$FOX_CPIO" == *.gz ]]; then
+            gzip -d -c "$FOX_CPIO" | lz4 -l -12 > fox_recovery.lz4
+          elif [[ "$FOX_CPIO" == *.lz4 ]]; then
+            cp "$FOX_CPIO" fox_recovery.lz4
+          else
+            lz4 -l -12 "$FOX_CPIO" fox_recovery.lz4
+          fi
+          python3 "$MKBOOT" --header_version 4 --pagesize 4096 --base 0x40000000 --kernel_offset 0x00000000 --ramdisk_offset 0x26f00000 --tags_offset 0x07c80000 --dtb_offset 0x07c80000 --vendor_cmdline "bootopt=64S3,32N2,64N2 log_buf_len=1M ignore_loglevel printk.devkmsg=on" --board "mgvi_64_64only_ww_armv82" --dtb stock/dtb --vendor_bootconfig stock/bootconfig --ramdisk_type PLATFORM --ramdisk_name "" --vendor_ramdisk stock/vendor_ramdisk00 --ramdisk_type RECOVERY --ramdisk_name recovery --vendor_ramdisk fox_recovery.lz4 --vendor_boot /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
           ls -lh /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
 
       - name: 完成した合体版vendor_bootイメージをアップロード
