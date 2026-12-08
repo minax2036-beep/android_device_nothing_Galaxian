@@ -53,7 +53,7 @@ jobs:
           printf "\nAB_OTA_UPDATER := true\nAB_OTA_PARTITIONS := boot init_boot vendor_boot dtbo odm product system system_ext vendor vendor_dlkm\nBOARD_INCLUDE_DTB_IN_BOOTIMG := true\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/BoardConfig.mk
           printf "\nPRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/twrp_Galaxian.mk
 
-      - name: OrangeFox コンパイル開始（init_second_stage＋vendorbootimage）
+      - name: OrangeFox コンパイル開始（ccache有効）
         run: |
           set +e
           cd /home/runner/fox_12.1
@@ -98,9 +98,9 @@ jobs:
           source build/envsetup.sh
           lunch twrp_Galaxian-eng
           set -e
-          mka init_second_stage vendorbootimage
+          mka vendorbootimage
 
-      - name: 純正vendor_bootと合体（12.1製init及びfstab完全同梱版）
+      - name: 純正vendor_bootと合体（init_boot保護＆KernelSU互換版）
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -114,13 +114,16 @@ jobs:
           OUT_DIR=/home/runner/fox_12.1/out/target/product/Galaxian
           cd /home/runner/repack/fox_root
           gzip -d -c "$OUT_DIR/obj/PACKAGING/vendor_ramdisk_fragments_intermediates/recovery.cpio.gz" | cpio -idmv
-          mkdir -p system/bin etc system/etc
-          INIT_BIN=$(find "$OUT_DIR" -name "init" -type f | head -n 1)
-          echo "Found INIT_BIN: $INIT_BIN"
-          cp -f "$INIT_BIN" system/bin/init
-          chmod 755 system/bin/init
+
+          # init_boot内のAndroid 15/16純正initと基本ライブラリを上書きしないように衝突ファイルを削除
+          rm -f system/bin/init init init.real
+          rm -f system/lib64/libbase.so system/lib64/libc++.so system/lib64/liblog.so system/lib64/libutils.so system/lib64/libcutils.so system/lib64/libcrypto.so
+          rm -f system/lib/libbase.so system/lib/libc++.so system/lib/liblog.so system/lib/libutils.so system/lib/libcutils.so
+
+          # fstabを/etcと/system/etcの両方に確実に配置
+          mkdir -p etc system/etc
           [ -f "system/etc/recovery.fstab" ] && cp -f system/etc/recovery.fstab etc/recovery.fstab
-          ls -la system/bin/init etc/recovery.fstab
+
           find . | cpio -o -H newc | lz4 -l -12 > /home/runner/repack/stock/vendor_ramdisk01
 
           cd /home/runner/repack
@@ -134,3 +137,4 @@ jobs:
           path: |
             /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
           retention-days: 7
+
