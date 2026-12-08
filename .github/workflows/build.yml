@@ -45,7 +45,7 @@ jobs:
           printf "\nAB_OTA_UPDATER := true\nAB_OTA_PARTITIONS := boot init_boot vendor_boot dtbo odm product system system_ext vendor vendor_dlkm\nBOARD_INCLUDE_DTB_IN_BOOTIMG := true\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/BoardConfig.mk
           printf "\nPRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false\n" >> /home/runner/fox_12.1/device/nothing/Galaxian/twrp_Galaxian.mk
 
-      - name: OrangeFox コンパイル開始（vendor_boot.img生成！）
+      - name: OrangeFox コンパイル開始
         run: |
           set +e
           cd /home/runner/fox_12.1
@@ -88,11 +88,27 @@ jobs:
           set -e
           mka vendorbootimage
 
-      - name: 完成したOrangeFoxイメージとZIPをアップロード
+      - name: 純正vendor_bootと合体してMulti-fragment完成版を生成
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /home/runner/repack/stock
+          cd /home/runner/repack
+          gh release download stock-boot --repo ${{ github.repository }} -p "vendor_boot.img"
+          UNPACK=/home/runner/fox_12.1/out/host/linux-x86/bin/unpack_bootimg
+          MKBOOT=/home/runner/fox_12.1/out/host/linux-x86/bin/mkbootimg
+          $UNPACK --boot_img vendor_boot.img --out stock > unpack_log.txt
+          cat unpack_log.txt
+          # ビルドしたOrangeFoxのrecovery.cpio.gzをlz4圧縮に変換して差し替え
+          gzip -d -c /home/runner/fox_12.1/out/target/product/Galaxian/obj/PACKAGING/vendor_ramdisk_fragments_intermediates/recovery.cpio.gz | lz4 -l -12 > fox_recovery.lz4
+          $MKBOOT --header_version 4 --pagesize 4096 --base 0x40000000 --kernel_offset 0x00000000 --ramdisk_offset 0x26f00000 --tags_offset 0x07c80000 --dtb_offset 0x07c80000 --vendor_cmdline "bootopt=64S3,32N2,64N2 log_buf_len=1M ignore_loglevel printk.devkmsg=on" --board "mgvi_64_64only_ww_armv82" --dtb stock/dtb --vendor_bootconfig stock/bootconfig --ramdisk_type PLATFORM --ramdisk_name "" --vendor_ramdisk stock/vendor_ramdisk00 --ramdisk_type RECOVERY --ramdisk_name recovery --vendor_ramdisk fox_recovery.lz4 --vendor_boot /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
+          ls -lh /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
+
+      - name: 完成した合体版vendor_bootイメージをアップロード
         uses: actions/upload-artifact@v4
         with:
-          name: OrangeFox-Galaxian-Unofficial
+          name: OrangeFox-Galaxian-Merged
           path: |
-            /home/runner/fox_12.1/out/target/product/Galaxian/*.zip
-            /home/runner/fox_12.1/out/target/product/Galaxian/*.img
+            /home/runner/fox_12.1/out/target/product/Galaxian/vendor_boot_fox_merged.img
+            /home/runner/repack/unpack_log.txt
           retention-days: 7
